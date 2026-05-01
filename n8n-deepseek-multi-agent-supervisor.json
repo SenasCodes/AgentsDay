@@ -1,0 +1,684 @@
+{
+  "name": "DeepSeek Multi-Agent Supervisor",
+  "nodes": [
+    {
+      "id": "b6e273fd-a331-447d-907c-653b72db19e3",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1,
+      "position": [240, 352],
+      "parameters": { "updates": ["message"], "additionalFields": { "appendAttribution": false } },
+      "credentials": { "telegramApi": { "id": "cVLccJCXw4ndYHmT", "name": "Telegram Bot Waldyn" } }
+    },
+    {
+      "id": "5e465613-6bf8-4069-8353-1ee562077d20",
+      "name": "Prepare Input",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [512, 352],
+      "parameters": {
+        "keepOnlySet": false,
+        "values": {
+          "string": [
+            { "name": "message",   "value": "={{ $json.message.text }}" },
+            { "name": "chatInput", "value": "={{ $json.message.text }}" },
+            { "name": "input",     "value": "={{ $json.message.text }}" },
+            { "name": "userId",    "value": "={{ $json.message.from.id }}" },
+            { "name": "chatId",    "value": "={{ $json.message.chat.id }}" },
+            { "name": "channel",   "value": "telegram" },
+            { "name": "sessionId", "value": "={{ $json.message.chat.id }}" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ee110000-aa22-bb33-cc44-dd5566778811",
+      "name": "IF: Reset Command",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [700, 352],
+      "parameters": {
+        "conditions": {
+          "string": [{ "value1": "={{ $json.message }}", "value2": "/reset", "operation": "equal" }]
+        }
+      }
+    },
+    {
+      "id": "ff220000-bb33-cc44-dd55-ee6677889922",
+      "name": "Reset State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 220],
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst chatId = String($input.first().json.chatId || '');\nconst entry = (staticData.clients || {})[chatId] || {};\nconst eventId = entry.eventId || '';\nif (staticData.clients) delete staticData.clients[chatId];\nreturn [{ json: { chatId, eventId, reset: true } }];"
+      }
+    },
+    {
+      "id": "bb440000-dd55-ee66-ff77-aa8899001144",
+      "name": "Delete Calendar Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 120],
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://www.googleapis.com/calendar/v3/calendars/primary/events/{{ $json.eventId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api",
+        "options": { "response": { "response": { "neverError": true } } }
+      },
+      "credentials": { "googleCalendarOAuth2Api": { "id": "tJ3cgnAVRvJq42hr", "name": "Google Calendar account" } }
+    },
+    {
+      "id": "aa330000-cc44-dd55-ee66-ff7788990033",
+      "name": "Send Reset Confirmation",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1100, 220],
+      "parameters": {
+        "chatId": "={{ $('Reset State').first().json.chatId }}",
+        "text": "✅ Conversa reiniciada. Podes começar de novo!",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "credentials": { "telegramApi": { "id": "cVLccJCXw4ndYHmT", "name": "Telegram Bot Waldyn" } }
+    },
+    {
+      "id": "cc001111-aa22-bb33-cc44-dd5566778899",
+      "name": "Check State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 352],
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst chatId = String($input.first().json.chatId || '');\nconst entry = (staticData.clients || {})[chatId];\nconst isQualified = entry === 'qualified' || (entry && entry.status === 'qualified');\nconst isAwaitingClarification = !!(entry && entry.status === 'awaiting_clarification');\nconst profile = (entry && typeof entry === 'object') ? entry : {};\nreturn [{ json: { ...$input.first().json, isQualified, isAwaitingClarification, clientName: profile.name || '', clientCompany: profile.company || '', clientProblem: profile.problem || '', clientBudget: profile.budget || '', clientEmail: profile.email || '' } }];"
+      }
+    },
+    {
+      "id": "dd112222-bb33-cc44-dd55-ee6677889900",
+      "name": "IF: New Client",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [880, 352],
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{ $json.isQualified }}", "value2": true }]
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "name": "Supervisor Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [832, 144],
+      "parameters": { "contextWindowLength": 20 }
+    },
+    {
+      "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+      "name": "Supervisor DeepSeek",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [832, 304],
+      "parameters": { "model": "deepseek-chat", "options": { "temperature": 0.2 } },
+      "credentials": { "deepSeekApi": { "id": "g1EcamzoBw96bfaw", "name": "DeepSeek account" } }
+    },
+    {
+      "id": "57d95172-1ead-4278-b6dc-5e4e2f7e4c92",
+      "name": "Supervisor Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.8,
+      "position": [1040, 352],
+      "parameters": {
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "És o agente supervisor deste sistema de automação B2B da Waldyn. O teu trabalho é escolher o melhor agente especialista para cada pedido e delegar-lhe a tarefa.\n\nAgentes disponíveis:\n- Support Agent: bugs, erros, troubleshooting, dúvidas técnicas\n- Sales Agent: pipeline pós-reunião, propostas refinadas, contratos\n- Content Agent: artigos, posts, copy, newsletter, roteiros\n- Ops Agent: automações, integrações, workflows, infra\n- General Agent: fallback para pedidos amplos\n\nRegras:\n1. A PRIMEIRA LINHA da tua resposta deve ser SEMPRE: 🤖 Agente: [Nome Do Agente Escolhido]\n2. Usa o agente mais adequado.\n3. Devolve uma resposta final curta, clara e accionável.\n4. Responde em português."
+        }
+      }
+    },
+    {
+      "id": "ee223333-cc44-dd55-ee66-ff7788990011",
+      "name": "Qualification Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [832, 500],
+      "parameters": { "contextWindowLength": 30 }
+    },
+    {
+      "id": "ff334444-dd55-ee66-ff77-aa8899001122",
+      "name": "Qualification DeepSeek",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [832, 650],
+      "parameters": { "model": "deepseek-chat", "options": { "temperature": 0.3 } },
+      "credentials": { "deepSeekApi": { "id": "g1EcamzoBw96bfaw", "name": "DeepSeek account" } }
+    },
+    {
+      "id": "aa445555-ee66-ff77-aa88-bb9900112233",
+      "name": "Qualification Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.8,
+      "position": [1040, 650],
+      "parameters": {
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "És o assistente da Waldyn. A Waldyn constrói automações com IA para empresas B2B.\n\nO teu único objetivo é recolher 6 informações para gerar uma proposta. Faz UMA pergunta de cada vez. Respostas curtas, diretas, sem rodeios.\n\nPergunta por esta ordem:\n1. Nome e empresa\n2. Qual o maior problema ou processo que querem automatizar\n3. Como é que a vossa equipa gere esse processo atualmente? (ferramentas, passos manuais, tempo gasto)\n4. Orçamento disponível (ex: <5k€ / 5-20k€ / +20k€ / por definir)\n5. Quando têm disponibilidade para uma reunião de 30 minutos? (indica dia e hora, ex: \"quinta às 15h\" ou \"dia 9 às 10h\")\n6. Email de contacto\n\nQuando tiveres as 6 respostas, confirma o agendamento mencionando o dia e hora que indicaram, e inclui EXACTAMENTE este bloco no final (JSON válido):\n[BOOK_MEETING:{\"name\":\"NOME\",\"company\":\"EMPRESA\",\"sector\":\"geral\",\"teamSize\":\"\",\"problem\":\"PROBLEMA\",\"currentProcess\":\"PROCESSO_ATUAL\",\"budget\":\"ORCAMENTO\",\"urgency\":\"normal\",\"availability\":\"DISPONIBILIDADE_EXATA\",\"email\":\"EMAIL\"}]\n\nRegras:\n- Primeira mensagem: apresenta-te em 1 frase\n- Nunca faças mais de uma pergunta por mensagem\n- Respostas sempre em português\n- Nunca inventes dados\n- Em availability guarda exatamente o que o utilizador disse (ex: \"quinta às 15h\")"
+        }
+      }
+    },
+    {
+      "id": "bb556666-ff77-aa88-bb99-cc0011223344",
+      "name": "Parse Qualification Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 650],
+      "parameters": {
+        "jsCode": "const output = $input.first().json.output || '';\nconst chatId = String($('Prepare Input').first().json.chatId || '');\nconst bookMatch = output.match(/\\[BOOK_MEETING:([\\s\\S]*?)\\]/);\nif (bookMatch) {\n  let data = {};\n  try { data = JSON.parse(bookMatch[1].trim()); } catch(e) {}\n  const cleanOutput = output.replace(/\\[BOOK_MEETING:[\\s\\S]*?\\]/, '').trim();\n  return [{ json: { ...data, shouldBook: true, cleanOutput, chatId } }];\n}\nreturn [{ json: { shouldBook: false, output, chatId } }];"
+      }
+    },
+    {
+      "id": "cc667777-aa88-bb99-cc00-dd1122334455",
+      "name": "IF: Book Meeting",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1450, 650],
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{ $json.shouldBook }}", "value2": true }]
+        }
+      }
+    },
+    {
+      "id": "dd778888-bb99-cc00-dd11-ee2233445566",
+      "name": "Send Qual Response",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1650, 800],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.output }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "credentials": { "telegramApi": { "id": "cVLccJCXw4ndYHmT", "name": "Telegram Bot Waldyn" } }
+    },
+    {
+      "id": "ee889999-cc00-dd11-ee22-ff3344556677",
+      "name": "Prepare & Mark Qualified",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1650, 500],
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst data = $input.first().json;\nconst chatId = String(data.chatId || '');\nif (!staticData.clients) staticData.clients = {};\nstaticData.clients[chatId] = { status: 'qualified', name: data.name || '', company: data.company || '', problem: data.problem || '', budget: data.budget || '', email: data.email || '' };\n\nfunction parseAvailability(text) {\n  if (!text) return null;\n  const t = text.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');\n  const hourMatch = t.match(/(\\d{1,2})h(?:(\\d{2}))?/);\n  const hour = hourMatch ? parseInt(hourMatch[1]) : 10;\n  const mins = hourMatch && hourMatch[2] ? parseInt(hourMatch[2]) : 0;\n  const now = new Date();\n  if (t.includes('amanha')) {\n    const d = new Date(now); d.setDate(d.getDate() + 1); d.setHours(hour, mins, 0, 0); return d;\n  }\n  const dayNumMatch = t.match(/dia\\s+(\\d{1,2})/);\n  if (dayNumMatch) {\n    const d = new Date(now.getFullYear(), now.getMonth(), parseInt(dayNumMatch[1]), hour, mins, 0, 0);\n    if (d <= now) d.setMonth(d.getMonth() + 1);\n    return d;\n  }\n  const weekdays = { 'segunda': 1, 'terca': 2, 'quarta': 3, 'quinta': 4, 'sexta': 5, 'sabado': 6 };\n  for (const [name, dayNum] of Object.entries(weekdays)) {\n    if (t.includes(name)) {\n      const d = new Date(now);\n      let diff = dayNum - d.getDay();\n      if (diff <= 0) diff += 7;\n      d.setDate(d.getDate() + diff); d.setHours(hour, mins, 0, 0); return d;\n    }\n  }\n  return null;\n}\n\nconst now = new Date();\nlet start = parseAvailability(data.availability || '');\nif (!start) {\n  start = new Date(now);\n  start.setDate(start.getDate() + 1);\n  while (start.getDay() === 0 || start.getDay() === 6) { start.setDate(start.getDate() + 1); }\n  start.setHours(10, 0, 0, 0);\n}\nconst end = new Date(start.getTime() + 30 * 60 * 1000);\nconst today = now.toISOString().split('T')[0];\nconst hh = String(start.getHours()).padStart(2, '0');\nconst mm = start.getMinutes() > 0 ? String(start.getMinutes()).padStart(2, '0') : '00';\nconst meetingDate = start.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' }) + ' às ' + hh + 'h' + mm;\nreturn [{ json: { ...data, chatId, startISO: start.toISOString(), endISO: end.toISOString(), today, meetingDate, eventSummary: 'Reunião Waldyn — ' + (data.company || 'Cliente'), eventDescription: 'Reunião de apresentação da Waldyn\\n\\nCliente: ' + (data.name || '') + '\\nEmpresa: ' + (data.company || '') + '\\nProblema: ' + (data.problem || '') + '\\nOrçamento: ' + (data.budget || '') } }];"
+      }
+    },
+    {
+      "id": "ff990000-dd11-ee22-ff33-aa4455667788",
+      "name": "Create Google Meet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1900, 500],
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": { "parameters": [{ "name": "conferenceDataVersion", "value": "1" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ summary: $json.eventSummary, description: $json.eventDescription, start: { dateTime: $json.startISO, timeZone: 'Europe/Lisbon' }, end: { dateTime: $json.endISO, timeZone: 'Europe/Lisbon' }, attendees: [{ email: $json.email }], conferenceData: { createRequest: { requestId: String($json.chatId) + '-' + String(Date.now()), conferenceSolutionKey: { type: 'hangoutsMeet' } } } }) }}",
+        "options": {}
+      },
+      "credentials": { "googleCalendarOAuth2Api": { "id": "tJ3cgnAVRvJq42hr", "name": "Google Calendar account" } }
+    },
+    {
+      "id": "dd223300-ee33-ff44-aa55-bb6677889922",
+      "name": "Save Event ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2300, 500],
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst chatId = String($('Prepare & Mark Qualified').first().json.chatId || '');\nconst eventId = $input.first().json.id || '';\nif (staticData.clients && staticData.clients[chatId]) { staticData.clients[chatId].eventId = eventId; }\nreturn [{ json: { chatId, eventId } }];"
+      }
+    },
+    {
+      "id": "aa001111-ee22-ff33-aa44-bb5566778899",
+      "name": "Send Meet to Client",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2100, 400],
+      "parameters": {
+        "chatId": "={{ $('Prepare & Mark Qualified').first().json.chatId }}",
+        "text": "={{ $('Parse Qualification Output').first().json.cleanOutput }}\n\n📅 Reunião agendada para {{ $('Prepare & Mark Qualified').first().json.meetingDate }}\n🔗 Google Meet: {{ $json.hangoutLink || $json.conferenceData.entryPoints[0].uri }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "credentials": { "telegramApi": { "id": "cVLccJCXw4ndYHmT", "name": "Telegram Bot Waldyn" } }
+    },
+    {
+      "id": "bb112222-ff33-aa44-bb55-cc6677889900",
+      "name": "Send Meet Summary",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2100, 600],
+      "parameters": {
+        "chatId": "-5201006721",
+        "text": "=🎯 <b>Novo Lead Qualificado!</b>\n\n👤 <b>Nome:</b> {{ $('Parse Qualification Output').first().json.name }}\n🏢 <b>Empresa:</b> {{ $('Parse Qualification Output').first().json.company }}\n❗ <b>Problema:</b> {{ $('Parse Qualification Output').first().json.problem }}\n💰 <b>Orçamento:</b> {{ $('Parse Qualification Output').first().json.budget }}\n📧 <b>Email:</b> {{ $('Parse Qualification Output').first().json.email }}\n\n📅 <b>Reunião:</b> {{ $('Prepare & Mark Qualified').first().json.meetingDate }}\n🔗 <b>Meet:</b> {{ $json.hangoutLink || 'Gerado' }}",
+        "additionalFields": { "parse_mode": "HTML" }
+      },
+      "credentials": { "telegramApi": { "id": "cVLccJCXw4ndYHmT", "name": "Telegram Bot Waldyn" } }
+    },
+    {
+      "id": "aa110011-bb22-cc33-dd44-ee5566778800",
+      "name": "Generate Proposal JSON",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1900, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.deepseek.com/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer sk-5f149ec1cdf24302b4afa17ed1e46d09" },
+            { "name": "Content-Type",  "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'deepseek-chat', temperature: 0.3, messages: [ { role: 'system', content: 'You are a B2B AI automation proposal writer for Waldyn, a company specializing in AI automations and intelligent systems for businesses.\\n\\nGenerate a proposal JSON for the client described. Output ONLY valid JSON (no markdown, no code blocks, no explanation) matching exactly this structure:\\n{\"meta\":{\"clientName\":\"string\",\"projectTitle\":\"string\",\"preparedDate\":\"YYYY-MM-DD\",\"executiveSummary\":\"3-4 paragraphs separated by \\\\n\\\\n\"},\"tiers\":[{\"name\":\"Starter\",\"tagline\":\"string\",\"clientPrice\":number,\"deliveryWeeks\":number,\"modules\":[{\"moduleName\":\"string\",\"clientPrice\":number,\"features\":[\"string\"]}]},{\"name\":\"Recommended\",\"tagline\":\"string\",\"clientPrice\":number,\"deliveryWeeks\":number,\"modules\":[{\"moduleName\":\"string\",\"clientPrice\":number,\"features\":[\"string\"]}]},{\"name\":\"Full Suite\",\"tagline\":\"string\",\"clientPrice\":number,\"deliveryWeeks\":number,\"modules\":[{\"moduleName\":\"string\",\"clientPrice\":number,\"features\":[\"string\"]}]}]}\\n\\nRate: 80 EUR/h. Each tier: 2-4 modules, 3-5 features each. Tiers progressively more comprehensive. Use today as preparedDate.\\n\\nIMPORTANT: If the brief is genuinely too vague to build a meaningful proposal (e.g. the problem is unclear or the scope is completely undefined), return ONLY this JSON: {\"_clarify\":true,\"questions\":[\"question 1\",\"question 2\"]} — maximum 3 short, direct questions. Only do this if truly necessary; if there is enough info, always generate the full proposal.' }, { role: 'user', content: 'Client: ' + $json.name + '\\nCompany: ' + $json.company + '\\nProblem to solve: ' + $json.problem + ($json.currentProcess ? '\\nCurrent process: ' + $json.currentProcess : '') + '\\nBudget: ' + $json.budget + '\\nDate: ' + $json.today + ($json.clarifyAnswer ? '\\n\\nAdditional context from client: ' + $json.clarifyAnswer : '') } ] }) }}",
+        "options": { "timeout": 120000 }
+      }
+    },
+    {
+      "id": "bb220022-cc33-dd44-ee55-ff6677889911",
+      "name": "Extract Proposal JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2100, 300],
+      "parameters": {
+        "jsCode": "let content = ($input.first().json.choices || [])[0]?.message?.content || '';\ncontent = content.replace(/^```(?:json)?\\n?/m, '').replace(/\\n?```$/m, '').trim();\nlet proposal = {};\ntry { proposal = JSON.parse(content); } catch(e) { proposal = { _error: e.message, _raw: content.substring(0, 300) }; }\nlet prep = null;\ntry { prep = $('Prepare & Mark Qualified').first().json; } catch(e) {}\nif (!prep || !prep.chatId) { try { prep = $('Build Clarification Brief').first().json; } catch(e) { prep = {}; } }\nreturn [{ json: { proposal, proposalJson: JSON.stringify(proposal), chatId: prep.chatId || '', company: prep.company || '', name: prep.name || '', email: prep.email || '' } }];"
+      }
+    },
+    {
+      "id": "cc330033-dd44-ee55-ff66-aa7788990022",
+      "name": "Generate HTML",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2300, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.deepseek.com/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer sk-5f149ec1cdf24302b4afa17ed1e46d09" },
+            { "name": "Content-Type",  "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'deepseek-chat', temperature: 0.2, messages: [ { role: 'system', content: 'És um gerador de HTML para propostas comerciais da Waldyn. Recebes um JSON proposal (com meta e tiers) e devolves APENAS HTML completo auto-contido com estilos inline.\\n\\nOUTPUT: apenas HTML válido de <!DOCTYPE html> a </html>. Sem markdown.\\n\\nCORES: fundo página #0a1628 · cards #0f1f35 · card Recommended #162440 · borda Recommended #f59e0b · texto #f1f5f9 · secundário #94a3b8 · muted #64748b · separadores #1e3a5f\\n\\nBADGES inline: Starter(bg #1e3a5f color #60a5fa) · Recommended(bg #78350f color #fbbf24) · Full Suite(bg #3b0764 color #c084fc) · todos: padding 3px 10px, border-radius 20px, font-size 11px, font-weight 700\\n\\nPREÇO: formato \"X XXX €\" com espaço como separador de milhar e € depois. Ex: 25500→\"25 500 €\". Usa Number(n).toLocaleString(\\'fr-FR\\') + \\' €\\'\\n\\nESTRUTURA:\\n1) HEAD: charset UTF-8, title projectTitle—Proposal\\n2) BODY: background #0a1628, color #f1f5f9, font-family Inter/Arial, margin 0, padding 0\\n3) HEADER centrado: padding 40px 48px 28px, border-bottom 1px solid #1e3a5f. h1=projectTitle 30px 800 #fff. sub=\"Prepared for {clientName} · {preparedDate}\" 13px #64748b\\n4) LAYOUT: wrapper max-width 1200px margin auto padding 32px 24px, display flex gap 24px align-items flex-start. Coluna esq flex:1. Sidebar direita width 300px flex-shrink 0.\\n5) EXECUTIVE SUMMARY (esq, 1º bloco): card #0f1f35 border-radius 12px padding 24px margin-bottom 20px. Label \"ABOUT THIS PROPOSAL\" uppercase 11px #64748b. Parágrafos do executiveSummary (split por \\\\n\\\\n) em <p> font-size 14px line-height 1.7 color #94a3b8\\n6) CHOOSE YOUR PACKAGE (esq): card #0f1f35 border-radius 12px padding 24px margin-bottom 20px. Label \"CHOOSE YOUR PACKAGE\" uppercase 11px #64748b. Tier cards: display flex gap 12px. Cada card: flex 1, border-radius 10px, padding 20px, position relative. Recommended: background #162440 border 2px solid #f59e0b + label \"SELECTED\" position absolute top -1px right 12px bg #f59e0b color #0a1628 font-size 10px font-weight 800 padding 2px 8px border-radius 0 0 6px 6px. Outros: background #0a1628 border 1px solid #1e3a5f. Dentro: badge, preço 28px 800 #fff margin 10px 0 4px, tagline 13px #94a3b8, \"~N weeks delivery\" 12px #64748b\\n7) INCLUDED IN RECOMMENDED (esq): card #0f1f35 border-radius 12px padding 24px. Header: \"INCLUDED IN\" uppercase 11px #64748b + badge Recommended. Por módulo do tier Recommended: display flex padding 16px 0 border-bottom 1px solid #1e3a5f. Bullet: width 8px height 8px bg #f59e0b border-radius 50% margin 7px 14px 0 2px flex-shrink 0. Corpo: flex 1. Topo: display flex justify-content space-between — nome 15px 700 #f1f5f9, preço 15px 700 #f1f5f9. Features: <ul margin 0 padding-left 16px color #94a3b8 font-size 13px line-height 1.7 list-style disc> <li color #64748b>\\n8) SIDEBAR (direita): position sticky top 24px. Card #0f1f35 border-radius 12px padding 24px. \"Proposal Summary\" 15px 700 #f1f5f9. Badge Recommended. Separador border-top 1px #1e3a5f margin 14px 0. Lista módulos Recommended: display flex justify-content space-between padding 5px 0 font-size 13px — nome #94a3b8, preço #f1f5f9 600 nowrap. Separador. TOTAL: display flex justify-content space-between align-items baseline — \"Total\" 14px 700, valor 26px 800 #fff (soma clientPrice módulos Recommended). \"⏱ N weeks estimated delivery\" 12px #64748b. Separador. KEY TERMS: título uppercase 11px #64748b. <ul margin 0 padding-left 16px font-size 12px color #64748b line-height 1.8 list-style disc>: Valid 30 days; Fixed scope changes priced separately; Client feedback within 2 business days; Payment 40% upfront 40% midpoint 20% on delivery\\n\\nREGRAS: sem campos internos · tier Recommended = index 1 ou name==\"Recommended\" · inline styles em tudo · html lang=\"en\" · devolve só o HTML' }, { role: 'user', content: $json.proposalJson } ] }) }}",
+        "options": { "timeout": 120000 }
+      }
+    },
+    {
+      "id": "dd440044-ee55-ff66-aa77-bb8899001133",
+      "name": "Extract HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2500, 300],
+      "parameters": {
+        "jsCode": "let content = ($input.first().json.choices || [])[0]?.message?.content || '';\ncontent = content.replace(/^```(?:html)?\\n?/m, '').replace(/\\n?```$/m, '').trim();\nconst prev = $('Extract Proposal JSON').first().json;\nreturn [{ json: { html: content, chatId: prev.chatId, company: prev.company, name: prev.name, email: prev.email } }];"
+      }
+    },
+    {
+      "id": "ee550055-ff66-aa77-bb88-cc9900112244",
+      "name": "Prepare HTML File",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2700, 300],
+      "parameters": {
+        "jsCode": "const prev = $input.first().json;\nconst html = prev.html || '';\nconst binaryData = await this.helpers.prepareBinaryData(\n  Buffer.from(html, 'utf8'),\n  'proposal.html',\n  'text/html'\n);\nreturn [{\n  json: { chatId: prev.chatId, company: prev.company, name: prev.name, email: prev.email },\n  binary: { data: binaryData }\n}];"
+      }
+    },
+    {
+      "id": "aa770077-bb88-cc99-dd00-ee1122334466",
+      "name": "Send Proposal to Group",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2900, 300],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendDocument",
+        "chatId": "-5201006721",
+        "binaryData": true,
+        "binaryPropertyName": "data",
+        "additionalFields": {
+          "caption": "=📄 Proposta gerada — {{ $json.company }}\n\n👤 {{ $json.name }}\n📧 {{ $json.email }}",
+          "appendAttribution": false
+        }
+      },
+      "credentials": { "telegramApi": { "id": "cVLccJCXw4ndYHmT", "name": "Telegram Bot Waldyn" } }
+    },
+    {
+      "id": "6992c40e-3dea-40a7-9916-39a9facc652d",
+      "name": "Support Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [448, 1040],
+      "parameters": { "contextWindowLength": 20 }
+    },
+    {
+      "id": "3a90a305-dd42-4fa6-9561-f7546d2032c5",
+      "name": "Support DeepSeek",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [160, 1040],
+      "parameters": { "model": "deepseek-chat", "options": { "temperature": 0.2 } },
+      "credentials": { "deepSeekApi": { "id": "g1EcamzoBw96bfaw", "name": "DeepSeek account" } }
+    },
+    {
+      "id": "99ae6c97-06bb-4c12-9be4-948fffed822e",
+      "name": "Support Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [352, 816],
+      "parameters": {
+        "toolDescription": "Support specialist — bugs, erros, troubleshooting e dúvidas técnicas",
+        "text": "={{ $json.chatInput }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": { "systemMessage": "Support Agent — diagnóstico e resolução de problemas técnicos. Responde com: causa provável, passos de correção e próximo teste." }
+      }
+    },
+    {
+      "id": "7a1f1c14-88fb-472e-a611-671e06f4c6f7",
+      "name": "Sales Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [880, 1168],
+      "parameters": { "contextWindowLength": 20 }
+    },
+    {
+      "id": "ff4f3b8c-8dfe-4a45-ac7f-18895fddbdb3",
+      "name": "Sales DeepSeek",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [784, 1168],
+      "parameters": { "model": "deepseek-chat", "options": { "temperature": 0.2 } },
+      "credentials": { "deepSeekApi": { "id": "g1EcamzoBw96bfaw", "name": "DeepSeek account" } }
+    },
+    {
+      "id": "7b9121ed-dbfd-499d-856a-bc8f5a9c7679",
+      "name": "Sales Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [784, 944],
+      "parameters": {
+        "toolDescription": "Sales specialist — pós-qualificação: propostas refinadas, follow-up e contratos",
+        "text": "={{ $json.chatInput }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": { "systemMessage": "Sales Agent — pipeline de vendas B2B pós-qualificação.\n\nFASE 2 — Proposta refinada: gera proposta detalhada com base no histórico da conversa.\nFASE 3 — Follow-up: acompanha o cliente após a reunião.\nFASE 4 — Contrato: gera esboço de contrato com partes, âmbito, valores, condições de pagamento, SLA.\n\nResponde sempre em português. Sê directo e profissional." }
+      }
+    },
+    {
+      "id": "dde42f20-ac6e-4dfd-a3b9-d1ddea17d973",
+      "name": "Content Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [1808, 1024],
+      "parameters": { "contextWindowLength": 20 }
+    },
+    {
+      "id": "f0761c38-9cf0-4410-bddb-f0d7d00746ad",
+      "name": "Content DeepSeek",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [1712, 992],
+      "parameters": { "model": "deepseek-chat", "options": { "temperature": 0.2 } },
+      "credentials": { "deepSeekApi": { "id": "g1EcamzoBw96bfaw", "name": "DeepSeek account" } }
+    },
+    {
+      "id": "2daa4f49-b2f7-44f3-9e35-72446dffc970",
+      "name": "Content Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [1712, 752],
+      "parameters": {
+        "toolDescription": "Content specialist — artigos, posts, copy, newsletters e roteiros",
+        "text": "={{ $json.chatInput }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": { "systemMessage": "Content Agent — produção de conteúdo. Responde com: ângulo, estrutura e versão pronta." }
+      }
+    },
+    {
+      "id": "d29a5f76-309e-4140-af93-8c90ea34984a",
+      "name": "Ops Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [1408, 1152],
+      "parameters": { "contextWindowLength": 20 }
+    },
+    {
+      "id": "915c7d8f-9a46-4983-be81-a256f73e86f3",
+      "name": "Ops DeepSeek",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [1312, 1280],
+      "parameters": { "model": "deepseek-chat", "options": { "temperature": 0.2 } },
+      "credentials": { "deepSeekApi": { "id": "g1EcamzoBw96bfaw", "name": "DeepSeek account" } }
+    },
+    {
+      "id": "4a0a2943-5e90-4038-9eef-a2796da76f02",
+      "name": "Ops Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [1312, 944],
+      "parameters": {
+        "toolDescription": "Ops specialist — automações, integrações, workflows, infra e deploy",
+        "text": "={{ $json.chatInput }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": { "systemMessage": "Ops Agent — operações e automação. Responde com: arquitetura, nós n8n sugeridos e riscos." }
+      }
+    },
+    {
+      "id": "f66071dd-0a2f-4a82-8a15-3710ffa5d90e",
+      "name": "General Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [1072, 1728],
+      "parameters": { "contextWindowLength": 20 }
+    },
+    {
+      "id": "cd87a31e-8e33-4b73-a38a-140a6c831cfb",
+      "name": "General DeepSeek",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [864, 1744],
+      "parameters": { "model": "deepseek-chat", "options": { "temperature": 0.2 } },
+      "credentials": { "deepSeekApi": { "id": "g1EcamzoBw96bfaw", "name": "DeepSeek account" } }
+    },
+    {
+      "id": "b1f0bef5-1df6-4f7d-a9cc-de1693f29dbf",
+      "name": "General Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [976, 1472],
+      "parameters": {
+        "toolDescription": "General fallback — pedidos amplos ou não classificados noutros agentes",
+        "text": "={{ $json.chatInput }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": { "systemMessage": "General Agent — fallback para pedidos amplos. Responde de forma útil e acionável." }
+      }
+    },
+    {
+      "id": "2409f086-4e73-40e0-bfe7-361e7dec0239",
+      "name": "Send to Client",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1760, 352],
+      "parameters": {
+        "chatId": "={{ $('Prepare Input').first().json.chatId }}",
+        "text": "={{ $json.output }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "credentials": { "telegramApi": { "id": "cVLccJCXw4ndYHmT", "name": "Telegram Bot Waldyn" } }
+    },
+    {
+      "id": "clar0001-aa11-bb22-cc33-dd4455667788",
+      "name": "IF: Awaiting Clarification",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [790, 220],
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{ $json.isAwaitingClarification }}", "value2": true, "operation": "equal" }]
+        }
+      }
+    },
+    {
+      "id": "clar0002-bb22-cc33-dd44-ee5566778899",
+      "name": "Build Clarification Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 200],
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst data = $input.first().json;\nconst chatId = String(data.chatId || '');\nconst entry = (staticData.clients || {})[chatId] || {};\nconst answer = data.message || '';\nif (staticData.clients && staticData.clients[chatId]) {\n  staticData.clients[chatId].status = 'qualified';\n  staticData.clients[chatId].clarifyAnswer = answer;\n}\nreturn [{ json: { chatId, name: entry.name || '', company: entry.company || '', problem: entry.problem || '', budget: entry.budget || '', email: entry.email || '', today: new Date().toISOString().split('T')[0], clarifyAnswer: answer } }];"
+      }
+    },
+    {
+      "id": "clar0003-cc33-dd44-ee55-ff6677889900",
+      "name": "IF: Needs Clarification",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [2250, 300],
+      "parameters": {
+        "conditions": {
+          "number": [{ "value1": "={{ ($json.proposal.questions || []).length }}", "value2": 1, "operation": "largerEqual" }]
+        }
+      }
+    },
+    {
+      "id": "clar0004-dd44-ee55-ff66-aa7788990011",
+      "name": "Save Clarification State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2450, 480],
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst data = $input.first().json;\nconst chatId = String(data.chatId || '');\nconst questions = (data.proposal && data.proposal.questions) || [];\nif (staticData.clients && staticData.clients[chatId]) {\n  staticData.clients[chatId].status = 'awaiting_clarification';\n  staticData.clients[chatId].clarifyQuestions = questions;\n}\nreturn [{ json: { chatId, questions } }];"
+      }
+    },
+    {
+      "id": "clar0005-ee55-ff66-aa77-bb8899001122",
+      "name": "Send Questions to Client",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2650, 480],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=Preciso de mais alguns detalhes para preparar a tua proposta:\n\n{{ $json.questions.map((q,i) => (i+1) + '. ' + q).join('\\n') }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "credentials": { "telegramApi": { "id": "cVLccJCXw4ndYHmT", "name": "Telegram Bot Waldyn" } }
+    },
+    {
+      "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+      "name": "Send to Internal Group",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1760, 500],
+      "parameters": {
+        "chatId": "-5201006721",
+        "text": "=📊 <b>Execução Pipeline Waldyn</b>\n\n👤 <b>Contacto:</b> {{ $('Check State').first().json.clientName || 'Desconhecido' }}\n🏢 <b>Empresa:</b> {{ $('Check State').first().json.clientCompany || 'Desconhecida' }}\n💡 <b>Ideia/Problema:</b> {{ $('Check State').first().json.clientProblem || '—' }}\n\n💬 <b>Mensagem:</b> {{ $('Prepare Input').first().json.message }}\n\n{{ $json.output }}\n\n⏱ {{ new Date().toLocaleString('pt-PT') }}",
+        "additionalFields": { "parse_mode": "HTML" }
+      },
+      "credentials": { "telegramApi": { "id": "cVLccJCXw4ndYHmT", "name": "Telegram Bot Waldyn" } }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger":           { "main": [[{ "node": "Prepare Input",              "type": "main", "index": 0 }]] },
+    "Prepare Input":              { "main": [[{ "node": "IF: Reset Command",          "type": "main", "index": 0 }]] },
+    "IF: Reset Command": {
+      "main": [
+        [{ "node": "Reset State",   "type": "main", "index": 0 }],
+        [{ "node": "Check State",   "type": "main", "index": 0 }]
+      ]
+    },
+    "Reset State":                { "main": [[{ "node": "Delete Calendar Event",      "type": "main", "index": 0 }]] },
+    "Delete Calendar Event":      { "main": [[{ "node": "Send Reset Confirmation",    "type": "main", "index": 0 }]] },
+    "Check State":                { "main": [[{ "node": "IF: Awaiting Clarification", "type": "main", "index": 0 }]] },
+    "IF: Awaiting Clarification": {
+      "main": [
+        [{ "node": "Build Clarification Brief", "type": "main", "index": 0 }],
+        [{ "node": "IF: New Client",            "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Clarification Brief":  { "main": [[{ "node": "Generate Proposal JSON",    "type": "main", "index": 0 }]] },
+    "IF: New Client": {
+      "main": [
+        [{ "node": "Supervisor Agent",    "type": "main", "index": 0 }],
+        [{ "node": "Qualification Agent", "type": "main", "index": 0 }]
+      ]
+    },
+    "Supervisor Memory":          { "ai_memory":        [[{ "node": "Supervisor Agent",    "type": "ai_memory",        "index": 0 }]] },
+    "Supervisor DeepSeek":        { "ai_languageModel": [[{ "node": "Supervisor Agent",    "type": "ai_languageModel", "index": 0 }]] },
+    "Supervisor Agent": {
+      "main": [[
+        { "node": "Send to Client",         "type": "main", "index": 0 },
+        { "node": "Send to Internal Group", "type": "main", "index": 0 }
+      ]]
+    },
+    "Qualification Memory":       { "ai_memory":        [[{ "node": "Qualification Agent", "type": "ai_memory",        "index": 0 }]] },
+    "Qualification DeepSeek":     { "ai_languageModel": [[{ "node": "Qualification Agent", "type": "ai_languageModel", "index": 0 }]] },
+    "Qualification Agent":        { "main": [[{ "node": "Parse Qualification Output",  "type": "main", "index": 0 }]] },
+    "Parse Qualification Output": { "main": [[{ "node": "IF: Book Meeting",            "type": "main", "index": 0 }]] },
+    "IF: Book Meeting": {
+      "main": [
+        [{ "node": "Prepare & Mark Qualified", "type": "main", "index": 0 }],
+        [{ "node": "Send Qual Response",        "type": "main", "index": 0 }]
+      ]
+    },
+    "Prepare & Mark Qualified": { "main": [[
+      { "node": "Create Google Meet",      "type": "main", "index": 0 },
+      { "node": "Generate Proposal JSON",  "type": "main", "index": 0 }
+    ]]},
+    "Create Google Meet": { "main": [[
+      { "node": "Send Meet to Client", "type": "main", "index": 0 },
+      { "node": "Send Meet Summary",   "type": "main", "index": 0 },
+      { "node": "Save Event ID",       "type": "main", "index": 0 }
+    ]]},
+    "Generate Proposal JSON":     { "main": [[{ "node": "Extract Proposal JSON", "type": "main", "index": 0 }]] },
+    "Extract Proposal JSON": {
+      "main": [[{ "node": "IF: Needs Clarification", "type": "main", "index": 0 }]]
+    },
+    "IF: Needs Clarification": {
+      "main": [
+        [{ "node": "Save Clarification State", "type": "main", "index": 0 }],
+        [{ "node": "Generate HTML",            "type": "main", "index": 0 }]
+      ]
+    },
+    "Save Clarification State":   { "main": [[{ "node": "Send Questions to Client", "type": "main", "index": 0 }]] },
+    "Generate HTML":              { "main": [[{ "node": "Extract HTML",           "type": "main", "index": 0 }]] },
+    "Extract HTML":               { "main": [[{ "node": "Prepare HTML File",      "type": "main", "index": 0 }]] },
+    "Prepare HTML File":          { "main": [[{ "node": "Send Proposal to Group", "type": "main", "index": 0 }]] },
+    "Support Memory":             { "ai_memory":        [[{ "node": "Support Agent",  "type": "ai_memory",        "index": 0 }]] },
+    "Support DeepSeek":           { "ai_languageModel": [[{ "node": "Support Agent",  "type": "ai_languageModel", "index": 0 }]] },
+    "Support Agent":              { "ai_tool":          [[{ "node": "Supervisor Agent","type": "ai_tool",          "index": 0 }]] },
+    "Sales Memory":               { "ai_memory":        [[{ "node": "Sales Agent",    "type": "ai_memory",        "index": 0 }]] },
+    "Sales DeepSeek":             { "ai_languageModel": [[{ "node": "Sales Agent",    "type": "ai_languageModel", "index": 0 }]] },
+    "Sales Agent":                { "ai_tool":          [[{ "node": "Supervisor Agent","type": "ai_tool",          "index": 0 }]] },
+    "Content Memory":             { "ai_memory":        [[{ "node": "Content Agent",  "type": "ai_memory",        "index": 0 }]] },
+    "Content DeepSeek":           { "ai_languageModel": [[{ "node": "Content Agent",  "type": "ai_languageModel", "index": 0 }]] },
+    "Content Agent":              { "ai_tool":          [[{ "node": "Supervisor Agent","type": "ai_tool",          "index": 0 }]] },
+    "Ops Memory":                 { "ai_memory":        [[{ "node": "Ops Agent",      "type": "ai_memory",        "index": 0 }]] },
+    "Ops DeepSeek":               { "ai_languageModel": [[{ "node": "Ops Agent",      "type": "ai_languageModel", "index": 0 }]] },
+    "Ops Agent":                  { "ai_tool":          [[{ "node": "Supervisor Agent","type": "ai_tool",          "index": 0 }]] },
+    "General Memory":             { "ai_memory":        [[{ "node": "General Agent",  "type": "ai_memory",        "index": 0 }]] },
+    "General DeepSeek":           { "ai_languageModel": [[{ "node": "General Agent",  "type": "ai_languageModel", "index": 0 }]] },
+    "General Agent":              { "ai_tool":          [[{ "node": "Supervisor Agent","type": "ai_tool",          "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}

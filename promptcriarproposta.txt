@@ -1,0 +1,14 @@
+curl -X POST "https://waldyn-proposal-maker.vercel.app/api/agent/run" \
+  -H "Authorization: Bearer <YOUR_WALDYN_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "brief": "Build a custom e-commerce platform for Acme Fashion (DTC fashion brand) to replace Shopify due to heavy customization needs and high plugin costs. Goals: fully custom storefront, performance-first product pages, flexible promotions, and a bespoke admin for merchandising + order ops.\n\nCatalog: ~350 SKUs at launch, growing to 1,000 within 12 months. Most products have variants (size XS-XL, colors 2-8). Each product needs: rich editorial content blocks, multiple images + video, size guide, materials/care info, related products, SEO fields (title/description/canonical), tags/collections, and inventory per variant.\n\nStorefront: responsive web app with search, filtering (size/color/price/category), sorting, wishlist, product recommendations, and content pages (lookbook/editorial). Cart with promo codes, shipping estimate, and saved carts for logged-in users.\n\nCheckout/Payments: Stripe (cards + Apple Pay + Google Pay). Support EUR + USD currencies, VAT invoices, and refunds. Payment intent flow with webhooks. Basic fraud rules via Stripe Radar.\n\nShipping/Tax: Ship from Portugal; zones: EU + UK + US. Integrate a shipping provider (Shippo or equivalent) for label creation + tracking. Taxes: EU VAT rules + UK VAT; US taxes can be simplified (no automated state-by-state for v1) unless recommended otherwise.\n\nAccounts: optional customer accounts (email/password or magic link), order history, saved addresses.\n\nAdmin dashboard: secure admin for product/collection management, inventory, order management (status pipeline: pending/paid/fulfilled/shipped/refunded), customer list, discount code management, reporting (sales by day/week/month, top products, inventory alerts), and basic CMS blocks for homepage and editorial pages.\n\nNon-functional: Lighthouse performance targets (mobile >85), accessibility baseline (WCAG AA for key flows), logging/monitoring, backup strategy, staging environment, role-based admin access.\n\nTimeline: 3 months total.\nMonth 1: discovery + UX + data model + core storefront.\nMonth 2: cart/checkout + Stripe webhooks + admin MVP.\nMonth 3: shipping integration + reporting + hardening + QA + launch.\n\nDeliverables: codebase, infrastructure setup, deployment to Vercel (or recommended), documentation, and handoff training. Prefer Next.js + Postgres (Neon) + Stripe. Budget assumes $80/hr and includes a 10% contingency.",
+    "rate": 80,
+    "provider": "deepseek",
+    "apiKey": "<YOUR_DEEPSEEK_API_KEY>",
+    "client": {
+      "name": "Acme Fashion",
+      "email": "hello@acme.com",
+      "company": "Acme Corp"
+    }
+  }'
